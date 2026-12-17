@@ -19,7 +19,7 @@ public class SpecificationFilterDoubleLikeRule implements ISpecificationFilterRu
         Predicate[] predicates = new Predicate[criteria.getValues().size()];
         for (int i = 0; i < criteria.getValues().size(); i++) {
             if (root.get(criteria.getKey()).getJavaType() == String.class) {
-                predicates[i] = builder.like(root.<String>get(criteria.getKey()), "%" + criteria.getValues().get(i) + "%");
+                predicates[i] = builder.like(root.<String>get(criteria.getKey()), LikePattern.contains(criteria.getValues().get(i)), LikePattern.ESCAPE);
             } else {
                 throw new DynamicQueryNoAvailableValueException("Need String Type: " + criteria.getKey());
             }
