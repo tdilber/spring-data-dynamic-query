@@ -5,11 +5,15 @@ import com.beyt.jdq.core.model.annotation.JdqModel;
 import com.beyt.jdq.core.model.annotation.JdqSubModel;
 
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.Id;
-import jakarta.persistence.criteria.CriteriaBuilder;
-import jakarta.persistence.criteria.CriteriaUpdate;
-import jakarta.persistence.criteria.Root;
 import jakarta.persistence.metamodel.EntityType;
+import org.hibernate.Hibernate;
+import org.springframework.beans.BeanWrapper;
+import org.springframework.beans.BeansException;
+import org.springframework.beans.PropertyAccessorFactory;
+import org.springframework.core.convert.ConversionService;
+import org.springframework.core.convert.support.DefaultConversionService;
+import org.springframework.util.ClassUtils;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
@@ -17,8 +21,14 @@ import java.lang.reflect.Type;
 import java.util.*;
 
 /**
- * Handles updating entities based on JdqModel annotated objects
- * Supports partial updates and nested entity updates within a single transaction
+ * Applies a {@code @JdqModel} annotated object to the entities it describes (partial update: only the non null
+ * values of the model are written).
+ * <p>
+ * The main entity is loaded by its id. Related entities are reached by walking the relations of that loaded entity,
+ * so a related entity is only updated when it really belongs to the main entity; an id in the model that points to
+ * somebody else's row is rejected. The values are set on managed entities and written by the persistence context,
+ * which means optimistic locking ({@code @Version}), lifecycle callbacks and auditing work as for any other JPA
+ * update, and entities already loaded in the same transaction see the new values.
  */
 public class JdqModelUpdater {
     
@@ -53,8 +63,137 @@ public class JdqModelUpdater {
             throw new IllegalArgumentException("Main entity ID is required for update operation");
         }
         
-        // Execute all updates in the same transaction
-        executeUpdates(context);
+        Object mainEntity = findMainEntity(context);
+        applyValues(mainEntity, context.mainEntityUpdates);
+
+        for (JoinedEntityUpdate joinedUpdate : context.joinedEntityUpdates) {
+            // A related entity is only updated when the model carries its id and at least one value for it
+            if (joinedUpdate.entityId == null || joinedUpdate.updates.isEmpty()) {
+                continue;
+            }
+            applyValues(findRelatedEntity(mainEntity, joinedUpdate, context), joinedUpdate.updates);
+        }
+
+        entityManager.flush();
+    }
+
+    private Object findMainEntity(UpdateContext context) {
+        EntityType<?> entityType = entityManager.getMetamodel().entity(context.domainClass);
+        if (!entityType.hasSingleIdAttribute()) {
+            throw new IllegalArgumentException("Update needs an entity with a single identifier attribute: " + context.domainClass.getName());
+        }
+
+        Object entity = entityManager.find(context.domainClass, convert(context.mainEntityId, entityType.getIdType().getJavaType()));
+        if (entity == null) {
+            throw new IllegalArgumentException("No entity found with ID: " + context.mainEntityId);
+        }
+        return Hibernate.unproxy(entity);
+    }
+
+    /**
+     * Walks the relation path starting at the loaded main entity. At every step only the related entities whose id
+     * matches the id given in the model (when one is given for that step) are kept. What remains at the end is the
+     * entity to update; nothing remains when the id in the model does not belong to the main entity.
+     */
+    private Object findRelatedEntity(Object mainEntity, JoinedEntityUpdate joinedUpdate, UpdateContext context) {
+        List<Object> candidates = Collections.singletonList(mainEntity);
+        StringBuilder walkedPath = new StringBuilder();
+
+        for (String relation : joinedUpdate.relationPath.split("\\.")) {
+            walkedPath.append(walkedPath.length() == 0 ? "" : ".").append(relation);
+            JoinedEntityUpdate step = context.joinedEntityMap.get(walkedPath.toString());
+            Object expectedId = step == null ? null : step.entityId;
+
+            List<Object> next = new ArrayList<>();
+            for (Object candidate : candidates) {
+                Object related = readAttribute(candidate, relation);
+                if (related instanceof Collection) {
+                    for (Object element : (Collection<?>) related) {
+                        addIfIdMatches(next, element, expectedId);
+                    }
+                } else if (related != null) {
+                    addIfIdMatches(next, related, expectedId);
+                }
+            }
+            candidates = next;
+        }
+
+        if (candidates.isEmpty()) {
+            throw new IllegalArgumentException(joinedUpdate.entityClass.getSimpleName() + " with ID " + joinedUpdate.entityId
+                    + " is not related to " + context.domainClass.getSimpleName() + " with ID " + context.mainEntityId
+                    + " through '" + joinedUpdate.relationPath + "'");
+        }
+        return candidates.get(0);
+    }
+
+    private void addIfIdMatches(List<Object> target, Object related, Object expectedId) {
+        Object entity = Hibernate.unproxy(related);
+        if (expectedId != null) {
+            Object actualId = entityManager.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier(entity);
+            if (actualId == null || !actualId.equals(convert(expectedId, actualId.getClass()))) {
+                return;
+            }
+        }
+        for (Object existing : target) {
+            if (existing == entity) {
+                return;
+            }
+        }
+        target.add(entity);
+    }
+
+    private void applyValues(Object entity, Map<String, Object> values) {
+        if (values.isEmpty()) {
+            return;
+        }
+
+        EntityType<?> entityType = entityManager.getMetamodel().entity(entity.getClass());
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            // fails with IllegalArgumentException when the name is not a persistent attribute of the entity
+            entityType.getAttribute(entry.getKey());
+            writeAttribute(entity, entry.getKey(), entry.getValue());
+        }
+    }
+
+    private static Object readAttribute(Object entity, String name) {
+        try {
+            BeanWrapper bean = PropertyAccessorFactory.forBeanPropertyAccess(entity);
+            if (bean.isReadableProperty(name)) {
+                return bean.getPropertyValue(name);
+            }
+            return PropertyAccessorFactory.forDirectFieldAccess(entity).getPropertyValue(name);
+        } catch (BeansException e) {
+            throw new IllegalArgumentException("Can not read '" + name + "' of " + entity.getClass().getName(), e);
+        }
+    }
+
+    /**
+     * Uses the setter when the entity has one (so entity logic and bytecode enhanced dirty tracking keep working)
+     * and falls back to the field.
+     */
+    private static void writeAttribute(Object entity, String name, Object value) {
+        try {
+            BeanWrapper bean = PropertyAccessorFactory.forBeanPropertyAccess(entity);
+            if (bean.isWritableProperty(name)) {
+                bean.setPropertyValue(name, value);
+            } else {
+                PropertyAccessorFactory.forDirectFieldAccess(entity).setPropertyValue(name, value);
+            }
+        } catch (BeansException e) {
+            throw new IllegalArgumentException("Can not set '" + name + "' of " + entity.getClass().getName() + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static Object convert(Object value, Class<?> targetType) {
+        if (value == null || targetType == null) {
+            return value;
+        }
+        Class<?> type = ClassUtils.resolvePrimitiveIfNecessary(targetType);
+        if (type.isInstance(value)) {
+            return value;
+        }
+        ConversionService conversionService = DefaultConversionService.getSharedInstance();
+        return conversionService.canConvert(value.getClass(), type) ? conversionService.convert(value, type) : value;
     }
     
     private void processModel(UpdateContext context) {
@@ -173,16 +312,17 @@ public class JdqModelUpdater {
         if ("id".equalsIgnoreCase(fieldName)) {
             return true;
         }
-        
-        // Also check for @Id annotation on the actual entity field
+
+        // Otherwise ask the JPA metamodel: it knows the identifier however it is mapped (field, getter, superclass)
         try {
-            Field field = findField(entityClass, fieldName);
-            return field != null && field.isAnnotationPresent(Id.class);
-        } catch (Exception e) {
+            EntityType<?> entityType = entityManager.getMetamodel().entity(entityClass);
+            return entityType.hasSingleIdAttribute()
+                    && entityType.getId(entityType.getIdType().getJavaType()).getName().equals(fieldName);
+        } catch (IllegalArgumentException e) {
             return false;
         }
     }
-    
+
     private Field findField(Class<?> clazz, String fieldName) {
         Class<?> current = clazz;
         while (current != null) {
@@ -234,64 +374,6 @@ public class JdqModelUpdater {
             }
         } catch (Exception e) {
             // Ignore and return null
-        }
-        return null;
-    }
-    
-    private void executeUpdates(UpdateContext context) {
-        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        
-        // Update main entity
-        if (!context.mainEntityUpdates.isEmpty()) {
-            executeUpdateForEntity(cb, context.domainClass, context.mainEntityUpdates, context.mainEntityId, true);
-        }
-        
-        // Update joined entities
-        for (JoinedEntityUpdate joinedUpdate : context.joinedEntityUpdates) {
-            if (joinedUpdate.entityId == null) {
-                // Skip if no ID provided for joined entity
-                continue;
-            }
-            
-            // Skip if no fields to update (only ID was provided)
-            if (joinedUpdate.updates.isEmpty()) {
-                continue;
-            }
-            
-            executeUpdateForEntity(cb, joinedUpdate.entityClass, joinedUpdate.updates, joinedUpdate.entityId, false);
-        }
-        
-        entityManager.flush();
-    }
-    
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private void executeUpdateForEntity(CriteriaBuilder cb, Class<?> entityClass, Map<String, Object> updates, 
-                                       Object entityId, boolean throwIfNotFound) {
-        CriteriaUpdate criteriaUpdate = cb.createCriteriaUpdate(entityClass);
-        Root root = criteriaUpdate.from(entityClass);
-        
-        // Set all fields to update
-        for (Map.Entry<String, Object> entry : updates.entrySet()) {
-            criteriaUpdate.set(root.get(entry.getKey()), entry.getValue());
-        }
-        
-        // Where clause with ID
-        Field idField = getIdField(entityClass);
-        if (idField != null) {
-            criteriaUpdate.where(cb.equal(root.get(idField.getName()), entityId));
-        }
-        
-        int updated = entityManager.createQuery(criteriaUpdate).executeUpdate();
-        if (throwIfNotFound && updated == 0) {
-            throw new IllegalArgumentException("No entity found with ID: " + entityId);
-        }
-    }
-    
-    private Field getIdField(Class<?> entityClass) {
-        for (Field field : getAllFields(entityClass)) {
-            if (field.isAnnotationPresent(Id.class)) {
-                return field;
-            }
         }
         return null;
     }
