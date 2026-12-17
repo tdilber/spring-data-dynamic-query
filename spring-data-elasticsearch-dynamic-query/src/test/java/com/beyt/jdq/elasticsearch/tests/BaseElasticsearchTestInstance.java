@@ -16,7 +16,7 @@ import java.util.Date;
  * Base test instance for Elasticsearch tests.
  * Provides test data setup and common test entities.
  */
-public abstract class BaseElasticsearchTestInstance {
+public abstract class BaseElasticsearchTestInstance extends ElasticsearchContainerSupport {
 
     @Autowired
     protected ElasticsearchCourseRepository courseRepository;

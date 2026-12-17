@@ -1,14 +1,8 @@
 package com.beyt.jdq.elasticsearch.builder;
 
-import com.beyt.jdq.core.model.Criteria;
-import com.beyt.jdq.core.model.DynamicQuery;
 import com.beyt.jdq.core.model.builder.BaseQueryBuilder;
-import com.beyt.jdq.core.model.builder.interfaces.*;
-import com.beyt.jdq.core.model.enums.Order;
 import com.beyt.jdq.elasticsearch.repository.ElasticsearchDynamicQueryRepository;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.util.Pair;
 
 import java.io.Serializable;
 import java.util.List;

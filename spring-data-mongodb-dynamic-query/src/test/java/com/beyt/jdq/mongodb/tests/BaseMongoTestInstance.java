@@ -16,7 +16,7 @@ import java.util.Date;
  * Base test instance for MongoDB tests.
  * Provides test data setup and common test entities.
  */
-public abstract class BaseMongoTestInstance {
+public abstract class BaseMongoTestInstance extends MongoContainerSupport {
 
     @Autowired
     protected MongoCourseRepository courseRepository;

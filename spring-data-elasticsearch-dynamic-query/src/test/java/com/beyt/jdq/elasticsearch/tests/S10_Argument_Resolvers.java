@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -179,7 +180,13 @@ public class S10_Argument_Resolvers extends BaseElasticsearchJoinTestInstance {
 
         PresentationUtil.prettyPrint(TestUtil.getResultListValue(mvcResult.getResponse().getContentAsString(), clazz));
 
-        assertEquals(result, TestUtil.getResultListValue(mvcResult.getResponse().getContentAsString(), clazz));
+        List<T> actual = TestUtil.getResultListValue(mvcResult.getResponse().getContentAsString(), clazz);
+        if (filter.contains("orderBy") || !(result instanceof List)) {
+            assertEquals(result, actual);
+        } else {
+            // Elasticsearch does not guarantee an order when the request does not ask for one
+            assertThat(actual).containsExactlyInAnyOrderElementsOf((List<T>) result);
+        }
     }
 }
 

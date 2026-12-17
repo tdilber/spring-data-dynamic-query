@@ -14,8 +14,9 @@ spring:
     hikari:
       auto-commit: false
   jackson:
-    serialization:
-      write-durations-as-timestamps: false
+    datatype:
+      datetime:
+        write-durations-as-timestamps: false
   jpa:
     defer-datasource-initialization: true
     database-platform: org.hibernate.dialect.H2Dialect
@@ -25,7 +26,7 @@ spring:
       ddl-auto: create-drop
       naming:
         physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
-        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+        implicit-strategy: org.springframework.boot.hibernate.SpringImplicitNamingStrategy
     properties:
       hibernate.format_sql: true
       hibernate.id.new_generator_mappings: true

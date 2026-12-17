@@ -27,7 +27,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.data.util.Pair;
-import org.springframework.lang.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
@@ -235,14 +235,14 @@ public class DynamicQueryManager {
             dynamicQuery.getSelect().forEach(selectField -> {
                 selectionList.add(specification.createExpression(root, builder, selectField.getFirst()).alias(selectField.getSecond()));
             });
-            query.multiselect(selectionList);
+            query.multiselect(selectionList.toArray(new Selection<?>[0]));
         } else if (!resultTypeClass.equals(entityClass)) {
             List<Selection<?>> selectionList = new ArrayList<>();
             Set<Attribute> declaredAttributes = ((JpaRoot) root).getModel().getDeclaredAttributes();
             for (Attribute declaredAttribute : declaredAttributes) {
                 selectionList.add(root.get(declaredAttribute.getName()));
             }
-            query.multiselect(selectionList);
+            query.multiselect(selectionList.toArray(new Selection<?>[0]));
         }
 
         if (!CollectionUtils.isEmpty(dynamicQuery.getWhere())) {

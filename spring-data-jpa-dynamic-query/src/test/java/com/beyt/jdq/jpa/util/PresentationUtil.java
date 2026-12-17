@@ -1,17 +1,17 @@
 package com.beyt.jdq.jpa.util;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 public class PresentationUtil {
 
     public static void prettyPrint(Object object) {
         try {
-            var objectMapper = new ObjectMapper();
+            var objectMapper = JsonMapper.builder().build();
             System.out.println("______________________________________________________________________________");
             System.out.println(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(object));
             System.out.println("========================================================================");
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // ignore
         }
     }

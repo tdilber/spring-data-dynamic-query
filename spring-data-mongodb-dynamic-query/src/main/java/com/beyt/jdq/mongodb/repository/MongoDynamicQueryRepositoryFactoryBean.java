@@ -10,7 +10,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.core.RepositoryInformation;
 import org.springframework.data.repository.core.RepositoryMetadata;
 import org.springframework.data.repository.core.support.RepositoryFactorySupport;
-import org.springframework.lang.NonNull;
+import org.jspecify.annotations.NonNull;
 import org.springframework.util.Assert;
 
 import java.io.Serializable;
@@ -45,7 +45,7 @@ public class MongoDynamicQueryRepositoryFactoryBean<R extends Repository<T, ID>,
 
     @Override
     @NonNull
-    protected RepositoryFactorySupport getFactoryInstance(@NonNull MongoOperations operations) {
+    protected MongoRepositoryFactory getFactoryInstance(@NonNull MongoOperations operations) {
         return new MongoDynamicQueryRepositoryFactory(operations, mongoSearchQueryTemplate);
     }
 
@@ -67,8 +67,7 @@ public class MongoDynamicQueryRepositoryFactoryBean<R extends Repository<T, ID>,
 
         @Override
         protected Object getTargetRepository(RepositoryInformation information) {
-            MongoEntityInformation<?, Serializable> entityInformation =
-                    getEntityInformation(information.getDomainType());
+            MongoEntityInformation<?, ?> entityInformation = getEntityInformation(information);
             return getTargetRepositoryViaReflection(information, entityInformation, mongoOperations, mongoSearchQueryTemplate);
         }
 
