@@ -148,6 +148,8 @@ Desktop.ini
 MONGODB_IMPLEMENTATION_SUMMARY.md
 
 */target/**
+# build output of the root (aggregator) POM, including the Maven Central bundle
+/target/
 */nexts/**
 
 /nexts/
