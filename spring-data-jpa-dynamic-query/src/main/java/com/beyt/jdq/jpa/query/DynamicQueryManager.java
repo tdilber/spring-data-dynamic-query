@@ -29,6 +29,7 @@ import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.data.util.Pair;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.Assert;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.CollectionUtils;
 
 import jakarta.persistence.metamodel.Attribute;
@@ -395,7 +396,8 @@ public class DynamicQueryManager {
         Map<Class<?>, Map<Integer, Method>> classSetterMethodsMap = new HashMap<>();
         Map<Class<?>, Constructor<?>> recordConstructorMap = new HashMap<>();
 
-        resultTypeList = stream.map(t -> fillModel(resultTypeClass, t, selectsWithIndex, classSetterMethodsMap, recordConstructorMap)).filter(Objects::nonNull).collect(Collectors.toList());
+        // every row is mapped: a row that can not be mapped fails the query instead of silently disappearing from the result
+        resultTypeList = stream.map(t -> fillModel(resultTypeClass, t, selectsWithIndex, classSetterMethodsMap, recordConstructorMap)).collect(Collectors.toList());
 
 
         if (isPage) {
@@ -406,61 +408,116 @@ public class DynamicQueryManager {
         }
     }
 
+    /**
+     * Maps one result row to the model type.
+     *
+     * @throws DynamicQueryIllegalArgumentException when the row can not be mapped, for example when a field type of
+     *                                              the model does not match the type of the selected value
+     */
     protected static <ModelType> ModelType fillModel(Class<ModelType> modelType, Tuple t, Map<String, Integer> selectsWithIndex, Map<Class<?>, Map<Integer, Method>> classSetterMethodsMap, Map<Class<?>, Constructor<?>> recordConstructorMap) {
+        return fillModel(modelType, t, selectsWithIndex, classSetterMethodsMap, recordConstructorMap, false);
+    }
+
+    private static <ModelType> ModelType fillModel(Class<ModelType> modelType, Tuple t, Map<String, Integer> selectsWithIndex, Map<Class<?>, Map<Integer, Method>> classSetterMethodsMap, Map<Class<?>, Constructor<?>> recordConstructorMap, boolean subModel) {
         Map<String, Object> subModelMap = new HashMap<>();
         for (Field declaredField : modelType.getDeclaredFields()) {
             if (declaredField.isAnnotationPresent(JdqSubModel.class)) {
                 subModelMap.put(declaredField.getName(), fillModel(declaredField.getType(), t, selectsWithIndex.entrySet().stream().filter(e -> e.getKey().startsWith(declaredField.getName() + "."))
-                        .collect(Collectors.toMap(k -> k.getKey().substring(declaredField.getName().length() + 1), Map.Entry::getValue)), classSetterMethodsMap, recordConstructorMap));
+                        .collect(Collectors.toMap(k -> k.getKey().substring(declaredField.getName().length() + 1), Map.Entry::getValue)), classSetterMethodsMap, recordConstructorMap, true));
             }
         }
 
-
-        if (modelType.isRecord()) {
-            try {
-                Constructor<ModelType> constructor = (Constructor<ModelType>) recordConstructorMap.get(modelType);
-                if (Objects.isNull(constructor)) {
-                    constructor = modelType.getConstructor(Arrays.stream(modelType.getRecordComponents())
-                            .map(RecordComponent::getType)
-                            .toArray(Class[]::new));
-                    recordConstructorMap.put(modelType, constructor);
-                }
-
-                Parameter[] parameters = constructor.getParameters();
-                Object[] args = new Object[parameters.length];
-                for (int i = 0; i < parameters.length; i++) {
-                    if (selectsWithIndex.containsKey(parameters[i].getName())) {
-                        Integer index = selectsWithIndex.get(parameters[i].getName());
-                        args[i] = t.get(index);
-                    } else {
-                        args[i] = subModelMap.get(parameters[i].getName());
-                    }
-                }
-
-                return constructor.newInstance(args);
-            } catch (Exception e) {
+        try {
+            return modelType.isRecord()
+                    ? fillRecord(modelType, t, selectsWithIndex, subModelMap, recordConstructorMap)
+                    : fillClass(modelType, t, selectsWithIndex, subModelMap, classSetterMethodsMap);
+        } catch (Exception e) {
+            if (subModel && selectsWithIndex.values().stream().allMatch(index -> t.get(index) == null)) {
+                // Left join without a matching row: every column of the sub model is null. A sub model that can not be
+                // created from nulls (primitive fields) is null itself. Anything else is a real mapping error.
                 return null;
             }
-        } else {
-            List<Map.Entry<String, Integer>> fieldList = selectsWithIndex.entrySet().stream().filter(e -> !e.getKey().contains(".")).distinct().sorted(Comparator.comparing(Map.Entry::getValue)).toList();
-            Map<Integer, Method> setterMethods = getIntegerMethodMap(fieldList.stream().map(e -> Pair.of(e.getValue(), e.getKey())).collect(Collectors.toList()), modelType, classSetterMethodsMap);
-            try {
-                ModelType resultObj = modelType.getConstructor().newInstance();
-                for (Map.Entry<Integer, Method> entry : setterMethods.entrySet()) {
-                    entry.getValue().invoke(resultObj, t.get(entry.getKey()));
-                }
-                for (Map.Entry<String, Object> stringObjectEntry : subModelMap.entrySet()) {
-                    Field declaredField = resultObj.getClass().getDeclaredField(stringObjectEntry.getKey());
-                    boolean canAccess = declaredField.canAccess(resultObj);
-                    declaredField.setAccessible(true);
-                    declaredField.set(resultObj, stringObjectEntry.getValue());
-                    declaredField.setAccessible(canAccess);
-                }
-                return resultObj;
-            } catch (Exception e) {
-                return null;
+            throw toMappingException(modelType, t, selectsWithIndex, e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <ModelType> ModelType fillRecord(Class<ModelType> modelType, Tuple t, Map<String, Integer> selectsWithIndex, Map<String, Object> subModelMap, Map<Class<?>, Constructor<?>> recordConstructorMap) throws Exception {
+        Constructor<ModelType> constructor = (Constructor<ModelType>) recordConstructorMap.get(modelType);
+        if (Objects.isNull(constructor)) {
+            constructor = modelType.getConstructor(Arrays.stream(modelType.getRecordComponents())
+                    .map(RecordComponent::getType)
+                    .toArray(Class[]::new));
+            recordConstructorMap.put(modelType, constructor);
+        }
+
+        Parameter[] parameters = constructor.getParameters();
+        Object[] args = new Object[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            if (selectsWithIndex.containsKey(parameters[i].getName())) {
+                Integer index = selectsWithIndex.get(parameters[i].getName());
+                args[i] = t.get(index);
+            } else {
+                args[i] = subModelMap.get(parameters[i].getName());
             }
         }
+
+        try {
+            return constructor.newInstance(args);
+        } catch (IllegalArgumentException e) {
+            List<String> problems = new ArrayList<>();
+            for (int i = 0; i < parameters.length; i++) {
+                if (!ClassUtils.isAssignableValue(parameters[i].getType(), args[i])) {
+                    problems.add("'" + parameters[i].getName() + "' is " + parameters[i].getType().getName() + " but the selected value is " + typeName(args[i]));
+                }
+            }
+            throw new DynamicQueryIllegalArgumentException("Query result can not be mapped to " + modelType.getName() + ": "
+                    + (problems.isEmpty() ? e.getMessage() : String.join("; ", problems)), e);
+        }
+    }
+
+    private static <ModelType> ModelType fillClass(Class<ModelType> modelType, Tuple t, Map<String, Integer> selectsWithIndex, Map<String, Object> subModelMap, Map<Class<?>, Map<Integer, Method>> classSetterMethodsMap) throws Exception {
+        List<Map.Entry<String, Integer>> fieldList = selectsWithIndex.entrySet().stream().filter(e -> !e.getKey().contains(".")).distinct().sorted(Comparator.comparing(Map.Entry::getValue)).toList();
+        Map<Integer, Method> setterMethods = getIntegerMethodMap(fieldList.stream().map(e -> Pair.of(e.getValue(), e.getKey())).collect(Collectors.toList()), modelType, classSetterMethodsMap);
+
+        ModelType resultObj = modelType.getConstructor().newInstance();
+        for (Map.Entry<Integer, Method> entry : setterMethods.entrySet()) {
+            Object value = t.get(entry.getKey());
+            try {
+                entry.getValue().invoke(resultObj, value);
+            } catch (IllegalArgumentException e) {
+                throw new DynamicQueryIllegalArgumentException("Query result can not be mapped to " + modelType.getName() + ": "
+                        + entry.getValue().getName() + "(" + entry.getValue().getParameterTypes()[0].getName() + ") can not take the selected value of type " + typeName(value), e);
+            }
+        }
+        for (Map.Entry<String, Object> stringObjectEntry : subModelMap.entrySet()) {
+            Field declaredField = resultObj.getClass().getDeclaredField(stringObjectEntry.getKey());
+            boolean canAccess = declaredField.canAccess(resultObj);
+            declaredField.setAccessible(true);
+            declaredField.set(resultObj, stringObjectEntry.getValue());
+            declaredField.setAccessible(canAccess);
+        }
+        return resultObj;
+    }
+
+    private static RuntimeException toMappingException(Class<?> modelType, Tuple t, Map<String, Integer> selectsWithIndex, Exception e) {
+        if (e instanceof DynamicQueryIllegalArgumentException) {
+            return (DynamicQueryIllegalArgumentException) e;
+        }
+
+        Throwable cause = e instanceof InvocationTargetException && e.getCause() != null ? e.getCause() : e;
+        String selected = selectsWithIndex.entrySet().stream()
+                .filter(entry -> !entry.getKey().contains("."))
+                .sorted(Map.Entry.comparingByValue())
+                .map(entry -> entry.getKey() + ": " + typeName(t.get(entry.getValue())))
+                .collect(Collectors.joining(", "));
+        return new DynamicQueryIllegalArgumentException("Query result can not be mapped to " + modelType.getName()
+                + ". The model needs " + (modelType.isRecord() ? "a canonical constructor" : "a public no-arg constructor and setters")
+                + " matching the selected values [" + selected + "]. Cause: " + cause, cause);
+    }
+
+    private static String typeName(Object value) {
+        return value == null ? "null" : value.getClass().getName();
     }
 
 
