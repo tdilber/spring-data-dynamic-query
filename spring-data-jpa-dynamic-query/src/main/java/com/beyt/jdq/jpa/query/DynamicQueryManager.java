@@ -270,8 +270,8 @@ public class DynamicQueryManager {
         }
 
         if (!CollectionUtils.isEmpty(dynamicQuery.getHaving())) {
-            // shares the join cache with the main specification, so having never joins the same path twice
-            query.having(new DynamicHavingSpecification<Entity>(dynamicQuery.getHaving(), specification.joinMap, context).toPredicate(root, query, builder));
+            // joins are looked up on the query, so having reuses the joins of select / where and never joins a path twice
+            query.having(new DynamicHavingSpecification<Entity>(dynamicQuery.getHaving(), context).toPredicate(root, query, builder));
         }
 
         TypedQuery<ResultType> typedQuery = entityManager.createQuery(query);
@@ -297,9 +297,8 @@ public class DynamicQueryManager {
                 return PageableExecutionUtils.getPage(typedQuery.getResultList(), pageable,
                         () -> executeGroupedCountQuery(query, entityManager));
             }
-            // the count query has its own root, so it needs its own specification (and join cache)
             return PageableExecutionUtils.getPage(typedQuery.getResultList(), pageable,
-                    () -> executeCountQuery(getCountQuery(new DynamicSpecification<>(dynamicQuery.getWhere(), context), entityClass, context)));
+                    () -> executeCountQuery(getCountQuery(specification, entityClass, context)));
         } else {
             return typedQuery.getResultList();
         }

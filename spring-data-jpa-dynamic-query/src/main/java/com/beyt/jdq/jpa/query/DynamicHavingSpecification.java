@@ -2,7 +2,6 @@ package com.beyt.jdq.jpa.query;
 
 import com.beyt.jdq.core.model.Criteria;
 import com.beyt.jdq.core.model.enums.CriteriaOperator;
-import com.beyt.jdq.core.model.enums.JoinType;
 import com.beyt.jdq.core.model.exception.DynamicQueryNoAvailableOperationException;
 import com.beyt.jdq.core.model.exception.DynamicQueryNoAvailableValueException;
 import com.beyt.jdq.core.model.exception.DynamicQueryValueSerializeException;
@@ -10,16 +9,12 @@ import com.beyt.jdq.core.util.SpecificationUtil;
 import com.beyt.jdq.jpa.query.rule.aggregate.AggregateType;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
-import jakarta.persistence.criteria.From;
-import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
-import org.apache.commons.lang3.tuple.Triple;
 import org.springframework.util.ClassUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Specification for the HAVING clause. It behaves like {@link DynamicSpecification} (AND, OR and PARENTHES work
@@ -31,13 +26,13 @@ import java.util.Map;
  */
 public class DynamicHavingSpecification<Entity> extends DynamicSpecification<Entity> {
 
-    public DynamicHavingSpecification(List<Criteria> criteriaList, Map<Triple<From<?, ?>, String, JoinType>, Join<?, ?>> joinMap, RepositoryContext context) {
-        super(criteriaList, joinMap, context);
+    public DynamicHavingSpecification(List<Criteria> criteriaList, RepositoryContext context) {
+        super(criteriaList, context);
     }
 
     @Override
     protected DynamicSpecification<Entity> createNested(List<Criteria> nestedCriteriaList) {
-        return new DynamicHavingSpecification<>(nestedCriteriaList, joinMap, context);
+        return new DynamicHavingSpecification<>(nestedCriteriaList, context);
     }
 
     @Override

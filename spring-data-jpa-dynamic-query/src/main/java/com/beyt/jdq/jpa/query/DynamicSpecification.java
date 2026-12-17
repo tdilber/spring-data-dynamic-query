@@ -8,14 +8,11 @@ import com.beyt.jdq.core.model.exception.*;
 import com.beyt.jdq.core.util.SpecificationUtil;
 import com.beyt.jdq.jpa.query.rule.aggregate.AggregateExpressionFactory;
 import com.beyt.jdq.jpa.query.rule.aggregate.AggregateType;
-import org.apache.commons.lang3.tuple.ImmutableTriple;
-import org.apache.commons.lang3.tuple.Triple;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.util.Pair;
 
 import jakarta.persistence.criteria.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Created by tdilber at 24-Aug-19
@@ -24,19 +21,21 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DynamicSpecification<Entity> implements Specification<Entity> {
 
     protected List<Criteria> criteriaList;
-    protected Map<Triple<From<?, ?>, String, JoinType>, Join<?, ?>> joinMap = new ConcurrentHashMap<>();
     protected RepositoryContext context;
 
     public DynamicSpecification(List<Criteria> criteriaList, RepositoryContext context) {
         this.criteriaList = criteriaList;
-        this.joinMap = new ConcurrentHashMap<>();
         this.context = context;
     }
 
-    public DynamicSpecification(List<Criteria> criteriaList, Map<Triple<From<?, ?>, String, JoinType>, Join<?, ?>> joinMap, RepositoryContext context) {
-        this.criteriaList = criteriaList;
-        this.joinMap = joinMap;
-        this.context = context;
+    /**
+     * @deprecated the specification no longer keeps a join cache. Joins are looked up on the query itself
+     * (see {@link #getJoin(From, String, JoinType)}), so the join map is ignored.
+     * Use {@link #DynamicSpecification(List, RepositoryContext)}.
+     */
+    @Deprecated
+    public DynamicSpecification(List<Criteria> criteriaList, Map<?, ?> joinMap, RepositoryContext context) {
+        this(criteriaList, context);
     }
 
     @Override
@@ -75,7 +74,7 @@ public class DynamicSpecification<Entity> implements Specification<Entity> {
      * with this specification so the same join path is never joined twice.
      */
     protected DynamicSpecification<Entity> createNested(List<Criteria> nestedCriteriaList) {
-        return new DynamicSpecification<>(nestedCriteriaList, joinMap, context);
+        return new DynamicSpecification<>(nestedCriteriaList, context);
     }
 
     protected Predicate getPredicate(Root<Entity> root, CriteriaBuilder builder, Criteria criteria) {
@@ -151,14 +150,22 @@ public class DynamicSpecification<Entity> implements Specification<Entity> {
         }
     }
 
+    /**
+     * Returns the join of {@code from} for the given attribute and join type, creating it when the query does not
+     * have it yet.
+     * <p>
+     * Existing joins are looked up on the query itself and not in a cache of this specification. A specification
+     * instance is used for more than one query (Spring Data builds the content query and the count query of a page
+     * with the same instance), and a join object must never travel from one query to another.
+     */
     protected Join<?, ?> getJoin(From<?, ?> from, String key, JoinType joinType) {
-        Triple<From<?, ?>, String, JoinType> joinMapKey = new ImmutableTriple<>(from, key, joinType);
-        if (joinMap.containsKey(joinMapKey)) {
-            return joinMap.get(joinMapKey);
+        for (Join<?, ?> join : from.getJoins()) {
+            if (join.getJoinType() == joinType.getJoinType() && join.getAttribute() != null && key.equals(join.getAttribute().getName())) {
+                return join;
+            }
         }
-        Join<?, ?> join = from.join(key, joinType.getJoinType());
-        joinMap.put(joinMapKey, join);
-        return join;
+
+        return from.join(key, joinType.getJoinType());
     }
 
     protected List<Object> deserialize(Class<?> clazz, List<Object> objects) throws Exception {
