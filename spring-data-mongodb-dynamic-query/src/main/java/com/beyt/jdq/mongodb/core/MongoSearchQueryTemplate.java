@@ -77,6 +77,7 @@ public class MongoSearchQueryTemplate {
      */
     public <Entity> List<Entity> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
         QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
+        assertFieldNames(dynamicQuery);
         // Check if we need aggregation pipeline (joins, distinct, or projection)
         if (requiresAggregation(entityClass, dynamicQuery)) {
             return executeAggregation(entityClass, dynamicQuery);
@@ -99,6 +100,7 @@ public class MongoSearchQueryTemplate {
      */
     public <Entity, ResultType> List<ResultType> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
         QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
+        assertFieldNames(dynamicQuery);
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         
@@ -146,6 +148,7 @@ public class MongoSearchQueryTemplate {
      */
     public <Entity> Page<Entity> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
         QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
+        assertFieldNames(dynamicQuery);
         Pageable pageable = getPageable(dynamicQuery);
         
         if (requiresJoin(entityClass, dynamicQuery)) {
@@ -176,6 +179,7 @@ public class MongoSearchQueryTemplate {
      */
     public <Entity, ResultType> Page<ResultType> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
         QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
+        assertFieldNames(dynamicQuery);
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         
@@ -215,6 +219,7 @@ public class MongoSearchQueryTemplate {
      * @return the MongoDB Query object
      */
     public <Entity> Query prepareQuery(Class<Entity> entityClass, DynamicQuery searchQuery) {
+        assertFieldNames(searchQuery);
         Criteria criteria = applyCriteria(entityClass, searchQuery);
         Query query = Query.query(criteria);
         
@@ -266,6 +271,7 @@ public class MongoSearchQueryTemplate {
      */
     @SuppressWarnings("unchecked")
     private <Entity> Criteria applyCriteriaList(Class<Entity> entityClass, List<com.beyt.jdq.core.model.Criteria> criteriaList, DynamicQuery searchQuery) {
+        assertCriteriaKeys(criteriaList);
         List<com.beyt.jdq.core.model.Criteria> issuedCriteriaList = new ArrayList<>();
         List<Criteria> searchCriteriaList = new ArrayList<>();
         List<Criteria> andCriteriaList = new ArrayList<>();
@@ -522,6 +528,60 @@ public class MongoSearchQueryTemplate {
     /**
      * Escape special regex characters
      */
+    /**
+     * Keys, select fields, aliases and order by fields are field names. A path segment that starts with '$' is a
+     * MongoDB operator or variable ($where runs JavaScript on the server, $expr, $$ROOT ...) and is never accepted,
+     * wherever the name comes from.
+     */
+    private static void assertFieldNames(DynamicQuery dynamicQuery) {
+        if (dynamicQuery == null) {
+            return;
+        }
+        assertCriteriaKeys(dynamicQuery.getWhere());
+        if (dynamicQuery.getSelect() != null) {
+            for (Pair<String, String> select : dynamicQuery.getSelect()) {
+                assertFieldPath(select.getFirst(), "select field");
+                assertFieldPath(select.getSecond(), "select alias");
+            }
+        }
+        if (dynamicQuery.getOrderBy() != null) {
+            for (Pair<String, com.beyt.jdq.core.model.enums.Order> orderBy : dynamicQuery.getOrderBy()) {
+                assertFieldPath(orderBy.getFirst(), "order by field");
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertCriteriaKeys(List<com.beyt.jdq.core.model.Criteria> criteriaList) {
+        if (criteriaList == null) {
+            return;
+        }
+        for (com.beyt.jdq.core.model.Criteria criteria : criteriaList) {
+            if (CriteriaOperator.OR.equals(criteria.getOperation())) {
+                continue;
+            }
+            if (CriteriaOperator.PARENTHES.equals(criteria.getOperation())) {
+                if (criteria.getValues() != null && !criteria.getValues().isEmpty() && criteria.getValues().get(0) instanceof List) {
+                    assertCriteriaKeys((List<com.beyt.jdq.core.model.Criteria>) criteria.getValues().get(0));
+                }
+                continue;
+            }
+            assertFieldPath(criteria.getKey(), "criteria key");
+        }
+    }
+
+    private static void assertFieldPath(String path, String usage) {
+        if (path == null) {
+            return;
+        }
+        for (String segment : path.split("[.<>]")) {
+            if (segment.trim().startsWith("$") || segment.indexOf('\0') >= 0) {
+                throw new DynamicQueryIllegalArgumentException("'" + path + "' is not a valid " + usage
+                        + ": MongoDB operators can not be used as field names");
+            }
+        }
+    }
+
     private String escapeRegex(String str) {
         return str.replaceAll("([\\\\\\[\\]{}()*+?.^$|])", "\\\\$1");
     }
@@ -543,6 +603,7 @@ public class MongoSearchQueryTemplate {
      * - Result: roles_roleAuthorizations_lookup.authorization.menuIcon
      */
     private String toMongoFieldPath(Class<?> entityClass, String fieldPath) {
+        assertFieldPath(fieldPath, "field path");
         String[] parts = fieldPath.split("\\.");
         Class<?> currentClass = entityClass;
         StringBuilder logicalPath = new StringBuilder();
