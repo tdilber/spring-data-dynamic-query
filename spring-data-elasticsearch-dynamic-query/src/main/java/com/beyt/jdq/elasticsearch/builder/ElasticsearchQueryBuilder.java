@@ -20,7 +20,7 @@ import java.util.List;
  * @param <T> Entity type
  * @param <ID> ID type
  */
-public class ElasticsearchQueryBuilder<T, ID extends Serializable> extends BaseQueryBuilder<T, ID> implements DistinctWhereOrderByPage<T, ID>, WhereOrderByPage<T, ID>, OrderByPage<T, ID>, PageableResult<T, ID>, Result<T, ID> {
+public class ElasticsearchQueryBuilder<T, ID extends Serializable> extends BaseQueryBuilder<T, ID> {
 
     private final ElasticsearchDynamicQueryRepository<T, ID> repository;
 
@@ -47,15 +47,4 @@ public class ElasticsearchQueryBuilder<T, ID extends Serializable> extends BaseQ
     public <ResultValue> Page<ResultValue> getResultAsPage(Class<ResultValue> resultValueClass) {
         return repository.findAllAsPage(dynamicQuery, resultValueClass);
     }
-
-    /**
-     * Get the underlying DynamicQuery object
-     */
-    public DynamicQuery getDynamicQuery() {
-        return dynamicQuery;
-    }
 }
-
-
-
-

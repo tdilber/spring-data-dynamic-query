@@ -6,6 +6,7 @@ import com.beyt.jdq.core.model.annotation.JdqSubModel;
 import com.beyt.jdq.core.model.annotation.JdqIgnoreField;
 import com.beyt.jdq.core.deserializer.IDeserializer;
 import com.beyt.jdq.core.model.exception.DynamicQueryNoAvailableOrOperationUsageException;
+import com.beyt.jdq.core.helper.QueryHelper;
 import com.beyt.jdq.core.model.DynamicQuery;
 import com.beyt.jdq.core.model.enums.CriteriaOperator;
 import com.beyt.jdq.core.model.exception.DynamicQueryIllegalArgumentException;
@@ -75,6 +76,7 @@ public class MongoSearchQueryTemplate {
      * @return list of matching entities
      */
     public <Entity> List<Entity> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
         // Check if we need aggregation pipeline (joins, distinct, or projection)
         if (requiresAggregation(entityClass, dynamicQuery)) {
             return executeAggregation(entityClass, dynamicQuery);
@@ -96,6 +98,7 @@ public class MongoSearchQueryTemplate {
      * @return list of projected results
      */
     public <Entity, ResultType> List<ResultType> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         
@@ -142,6 +145,7 @@ public class MongoSearchQueryTemplate {
      * @return page of matching entities
      */
     public <Entity> Page<Entity> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
         Pageable pageable = getPageable(dynamicQuery);
         
         if (requiresJoin(entityClass, dynamicQuery)) {
@@ -171,6 +175,7 @@ public class MongoSearchQueryTemplate {
      * @return page of projected results
      */
     public <Entity, ResultType> Page<ResultType> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "MongoDB");
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         

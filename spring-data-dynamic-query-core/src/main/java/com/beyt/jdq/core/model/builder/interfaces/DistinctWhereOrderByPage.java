@@ -9,7 +9,9 @@ import java.util.List;
 public interface DistinctWhereOrderByPage<T, ID> {
     WhereOrderByPage<T, ID> distinct(boolean distinct);
 
-    OrderByPage<T, ID> where(Criteria... criteria);
+    GroupByOrderByPage<T, ID> where(Criteria... criteria);
+
+    HavingOrderByPage<T, ID> groupBy(String... fields);
 
     PageableResult<T, ID> orderBy(QuerySimplifier.OrderByRule... pairs);
 

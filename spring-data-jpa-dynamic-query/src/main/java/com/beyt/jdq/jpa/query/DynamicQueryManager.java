@@ -15,6 +15,7 @@ import com.beyt.jdq.jpa.repository.JpaDynamicQueryRepositoryImpl;
 import com.beyt.jdq.core.util.field.FieldUtil;
 import org.apache.commons.collections4.IterableUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.query.criteria.JpaCriteriaQuery;
 import org.hibernate.query.criteria.JpaRoot;
 import org.hibernate.query.sqm.tree.domain.AbstractSqmPath;
 import org.springframework.core.GenericTypeResolver;
@@ -197,7 +198,7 @@ public class DynamicQueryManager {
                 }
 
                 if (declaredField.isAnnotationPresent(JdqField.class)) {
-                    select.add(Pair.of(prefixCreator(dbPrefixList) + declaredField.getAnnotation(JdqField.class).value(), entityPrefix + declaredField.getName()));
+                    select.add(Pair.of(AggregateType.withPathPrefix(declaredField.getAnnotation(JdqField.class).value(), prefixCreator(dbPrefixList)), entityPrefix + declaredField.getName()));
                 } else {
                     select.add(Pair.of(prefixCreator(dbPrefixList) + declaredField.getName(), entityPrefix + declaredField.getName()));
                 }
@@ -232,26 +233,7 @@ public class DynamicQueryManager {
             List<Selection<?>> selectionList = new ArrayList<>();
 
             dynamicQuery.getSelect().forEach(selectField -> {
-                String fieldPath = selectField.getFirst();
-                String alias = selectField.getSecond();
-                
-                // Check if this is an aggregate expression
-                AggregateType aggregateType = AggregateType.fromFieldPath(fieldPath);
-                
-                if (aggregateType != null) {
-                    // Extract actual field path without aggregate prefix
-                    String actualFieldPath = AggregateType.extractFieldPath(fieldPath);
-                    Expression<?> fieldExpression = specification.createLocalFrom(root, actualFieldPath).get(QueryHelper.getFieldName(actualFieldPath));
-                    
-                    // Apply aggregate function
-                    IAggregateExpression aggregateExpression = AggregateExpressionFactory.getExpression(aggregateType);
-                    Expression<?> aggregatedExpression = aggregateExpression.generate(builder, fieldExpression);
-                    
-                    selectionList.add(aggregatedExpression.alias(alias));
-                } else {
-                    // Normal select without aggregation
-                    selectionList.add(specification.createLocalFrom(root, fieldPath).get(QueryHelper.getFieldName(fieldPath)).alias(alias));
-                }
+                selectionList.add(specification.createExpression(root, builder, selectField.getFirst()).alias(selectField.getSecond()));
             });
             query.multiselect(selectionList);
         } else if (!resultTypeClass.equals(entityClass)) {
@@ -270,7 +252,8 @@ public class DynamicQueryManager {
         if (!CollectionUtils.isEmpty(dynamicQuery.getOrderBy())) {
             List<Order> orderList = new ArrayList<>();
             dynamicQuery.getOrderBy().forEach((orderPair) -> {
-                orderList.add(orderPair.getSecond() == com.beyt.jdq.core.model.enums.Order.DESC ? builder.desc(specification.createLocalFrom(root, orderPair.getFirst()).get(QueryHelper.getFieldName(orderPair.getFirst()))) : builder.asc(specification.createLocalFrom(root, orderPair.getFirst()).get(QueryHelper.getFieldName(orderPair.getFirst()))));
+                Expression<?> orderExpression = specification.createExpression(root, builder, orderPair.getFirst());
+                orderList.add(orderPair.getSecond() == com.beyt.jdq.core.model.enums.Order.DESC ? builder.desc(orderExpression) : builder.asc(orderExpression));
             });
             query.orderBy(orderList);
         }
@@ -278,40 +261,17 @@ public class DynamicQueryManager {
         if (!CollectionUtils.isEmpty(dynamicQuery.getGroupBy())) {
             List<Expression<?>> groupByList = new ArrayList<>();
             dynamicQuery.getGroupBy().forEach(groupByField -> {
-                groupByList.add(specification.createLocalFrom(root, groupByField).get(QueryHelper.getFieldName(groupByField)));
+                if (AggregateType.isAggregate(groupByField)) {
+                    throw new DynamicQueryIllegalArgumentException("Aggregate functions are not allowed in GROUP BY. Field: " + groupByField);
+                }
+                groupByList.add(specification.createExpression(root, builder, groupByField));
             });
             query.groupBy(groupByList);
         }
 
         if (!CollectionUtils.isEmpty(dynamicQuery.getHaving())) {
-            // Process HAVING clause with support for aggregate expressions
-            List<Predicate> havingPredicates = new ArrayList<>();
-            
-            for (Criteria havingCriteria : dynamicQuery.getHaving()) {
-                String fieldPath = havingCriteria.getKey();
-                AggregateType aggregateType = AggregateType.fromFieldPath(fieldPath);
-                
-                if (aggregateType != null) {
-                    // Extract actual field path without aggregate prefix
-                    String actualFieldPath = AggregateType.extractFieldPath(fieldPath);
-                    Expression<?> fieldExpression = specification.createLocalFrom(root, actualFieldPath).get(QueryHelper.getFieldName(actualFieldPath));
-                    
-                    // Apply aggregate function
-                    IAggregateExpression aggregateExpression = AggregateExpressionFactory.getExpression(aggregateType);
-                    Expression<?> aggregatedExpression = aggregateExpression.generate(builder, fieldExpression);
-                    
-                    // Apply the comparison operator on aggregated expression
-                    havingPredicates.add(generatePredicateForAggregateExpression(builder, aggregatedExpression, havingCriteria));
-                } else {
-                    // Normal having without aggregation - use standard specification
-                    DynamicSpecification<Entity> havingSpecification = new DynamicSpecification<>(List.of(havingCriteria), context);
-                    havingPredicates.add(havingSpecification.toPredicate(root, query, builder));
-                }
-            }
-            
-            if (!havingPredicates.isEmpty()) {
-                query.having(builder.and(havingPredicates.toArray(new Predicate[0])));
-            }
+            // shares the join cache with the main specification, so having never joins the same path twice
+            query.having(new DynamicHavingSpecification<Entity>(dynamicQuery.getHaving(), specification.joinMap, context).toPredicate(root, query, builder));
         }
 
         TypedQuery<ResultType> typedQuery = entityManager.createQuery(query);
@@ -332,13 +292,40 @@ public class DynamicQueryManager {
         }
 
         if (isPage) {
+            if (isGroupedQuery(dynamicQuery)) {
+                // the total of a grouped query is the number of groups, not the number of rows
+                return PageableExecutionUtils.getPage(typedQuery.getResultList(), pageable,
+                        () -> executeGroupedCountQuery(query, entityManager));
+            }
+            // the count query has its own root, so it needs its own specification (and join cache)
             return PageableExecutionUtils.getPage(typedQuery.getResultList(), pageable,
-                    () -> executeCountQuery(getCountQuery(specification, entityClass, context)));
+                    () -> executeCountQuery(getCountQuery(new DynamicSpecification<>(dynamicQuery.getWhere(), context), entityClass, context)));
         } else {
             return typedQuery.getResultList();
         }
     }
 
+
+    /**
+     * @return true if the query produces one row per group (GROUP BY, HAVING or an aggregate in SELECT)
+     */
+    protected static boolean isGroupedQuery(DynamicQuery dynamicQuery) {
+        return !CollectionUtils.isEmpty(dynamicQuery.getGroupBy())
+                || !CollectionUtils.isEmpty(dynamicQuery.getHaving())
+                || dynamicQuery.getSelect().stream().anyMatch(select -> AggregateType.isAggregate(select.getFirst()));
+    }
+
+    /**
+     * Counts the rows (groups) a grouped query returns by wrapping it: select count(*) from (grouped query).
+     */
+    protected static <ResultType> long executeGroupedCountQuery(CriteriaQuery<ResultType> query, EntityManager entityManager) {
+        if (!(query instanceof JpaCriteriaQuery)) {
+            throw new IllegalStateException("Paging a grouped query needs Hibernate as the JPA provider");
+        }
+
+        Long total = entityManager.createQuery(((JpaCriteriaQuery<ResultType>) query).createCountQuery()).getSingleResult();
+        return total == null ? 0L : total;
+    }
 
     protected static <S> TypedQuery<Long> getCountQuery(@Nullable Specification<S> spec, Class<S> domainClass, RepositoryContext context) {
         EntityManager entityManager = context.getEntityManager();
@@ -521,42 +508,5 @@ public class DynamicQueryManager {
         }
 
         return result;
-    }
-
-    /**
-     * Generate predicate for aggregate expression in HAVING clause
-     * @param builder CriteriaBuilder
-     * @param aggregatedExpression The aggregated expression (e.g., COUNT, SUM, etc.)
-     * @param criteria Criteria containing operator and values
-     * @return Predicate for the aggregate expression
-     */
-    @SuppressWarnings("unchecked")
-    private static Predicate generatePredicateForAggregateExpression(CriteriaBuilder builder, Expression<?> aggregatedExpression, Criteria criteria) {
-        CriteriaOperator operator = criteria.getOperation();
-        List<Object> values = criteria.getValues();
-        
-        if (CollectionUtils.isEmpty(values)) {
-            throw new DynamicQueryIllegalArgumentException("Aggregate HAVING criteria must have at least one value");
-        }
-        
-        Object value = values.get(0);
-        Expression<? extends Comparable> comparableExpression = (Expression<? extends Comparable>) aggregatedExpression;
-        
-        switch (operator) {
-            case EQUAL:
-                return builder.equal(aggregatedExpression, value);
-            case NOT_EQUAL:
-                return builder.notEqual(aggregatedExpression, value);
-            case GREATER_THAN:
-                return builder.greaterThan(comparableExpression, (Comparable) value);
-            case GREATER_THAN_OR_EQUAL:
-                return builder.greaterThanOrEqualTo(comparableExpression, (Comparable) value);
-            case LESS_THAN:
-                return builder.lessThan(comparableExpression, (Comparable) value);
-            case LESS_THAN_OR_EQUAL:
-                return builder.lessThanOrEqualTo(comparableExpression, (Comparable) value);
-            default:
-                throw new DynamicQueryIllegalArgumentException("Unsupported operator for aggregate HAVING: " + operator);
-        }
     }
 }
