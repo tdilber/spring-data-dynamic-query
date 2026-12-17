@@ -2,12 +2,15 @@ package com.beyt.jdq.mongodb.tests;
 
 import com.beyt.jdq.core.model.Criteria;
 import com.beyt.jdq.core.model.CriteriaList;
+import com.beyt.jdq.core.model.DynamicQuery;
+import com.beyt.jdq.core.model.exception.DynamicQueryIllegalArgumentException;
 import com.beyt.jdq.core.model.enums.CriteriaOperator;
 import com.beyt.jdq.mongodb.MongoTestApplication;
 import com.beyt.jdq.mongodb.entity.Course;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.util.Pair;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -15,6 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * MongoDB tests for ADDITIONAL FEATURES.
@@ -64,5 +69,36 @@ public class S11_Additional_Features extends BaseMongoJoinTestInstance {
         }, 2);
         assertEquals(List.of(course6, course7, course8, course9, course10), courses);
     }
-}
 
+    /**
+     * GROUP BY, HAVING and aggregate functions are implemented for JPA only.
+     * MongoDB rejects such queries instead of silently returning ungrouped data.
+     */
+    @Test
+    public void groupByAndAggregatesAreRejected() {
+        DynamicQuery grouped = new DynamicQuery();
+        grouped.setGroupBy(List.of("name"));
+        assertRejected(() -> courseRepository.findAll(grouped));
+        assertRejected(() -> courseRepository.findAllAsPage(grouped));
+
+        DynamicQuery having = new DynamicQuery();
+        having.setHaving(CriteriaList.of(Criteria.of("[Count]id", CriteriaOperator.GREATER_THAN, 1)));
+        assertRejected(() -> courseRepository.findAll(having));
+
+        DynamicQuery aggregateSelect = new DynamicQuery();
+        aggregateSelect.getSelect().add(Pair.of("[Count]id", "count"));
+        assertRejected(() -> courseRepository.findAll(aggregateSelect, Course.class));
+
+        assertRejected(() -> courseRepository.queryBuilder().groupBy("name").getResult());
+    }
+
+    private static void assertRejected(org.junit.jupiter.api.function.Executable executable) {
+        Throwable thrown = assertThrows(Throwable.class, executable);
+        for (Throwable current = thrown; current != null; current = current.getCause()) {
+            if (current instanceof DynamicQueryIllegalArgumentException) {
+                return;
+            }
+        }
+        fail("Expected DynamicQueryIllegalArgumentException but got: " + thrown);
+    }
+}

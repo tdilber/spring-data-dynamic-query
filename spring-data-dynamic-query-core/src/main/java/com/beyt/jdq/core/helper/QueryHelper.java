@@ -1,6 +1,8 @@
 package com.beyt.jdq.core.helper;
 
 import com.beyt.jdq.core.model.enums.JoinType;
+import com.beyt.jdq.core.model.exception.DynamicQueryIllegalArgumentException;
+import com.beyt.jdq.core.model.DynamicQuery;
 import org.springframework.data.util.Pair;
 
 import java.util.ArrayList;
@@ -42,5 +44,28 @@ public class QueryHelper {
         }
 
         return fieldJoins;
+    }
+
+    /**
+     * GROUP BY, HAVING and aggregate functions ([Count], [Sum], ...) are implemented by the JPA module only.
+     * Stores that do not support them call this method, so such a query fails instead of silently returning
+     * ungrouped data.
+     *
+     * @param dynamicQuery the query to check
+     * @param storeName    name of the store used in the exception message
+     */
+    public static void assertNoGrouping(DynamicQuery dynamicQuery, String storeName) {
+        boolean grouped = (dynamicQuery.getGroupBy() != null && !dynamicQuery.getGroupBy().isEmpty())
+                || (dynamicQuery.getHaving() != null && !dynamicQuery.getHaving().isEmpty())
+                || (dynamicQuery.getSelect() != null && dynamicQuery.getSelect().stream().anyMatch(select -> hasAggregatePrefix(select.getFirst())))
+                || (dynamicQuery.getOrderBy() != null && dynamicQuery.getOrderBy().stream().anyMatch(orderBy -> hasAggregatePrefix(orderBy.getFirst())));
+
+        if (grouped) {
+            throw new DynamicQueryIllegalArgumentException("GROUP BY, HAVING and aggregate functions are not supported for " + storeName + " dynamic queries");
+        }
+    }
+
+    private static boolean hasAggregatePrefix(String key) {
+        return key != null && key.trim().startsWith("[");
     }
 }

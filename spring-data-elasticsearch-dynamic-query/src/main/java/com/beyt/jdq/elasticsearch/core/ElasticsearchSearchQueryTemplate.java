@@ -3,6 +3,7 @@ package com.beyt.jdq.elasticsearch.core;
 import co.elastic.clients.elasticsearch._types.query_dsl.*;
 import co.elastic.clients.json.JsonData;
 import com.beyt.jdq.core.deserializer.IDeserializer;
+import com.beyt.jdq.core.helper.QueryHelper;
 import com.beyt.jdq.core.model.DynamicQuery;
 import com.beyt.jdq.core.model.annotation.JdqField;
 import com.beyt.jdq.core.model.annotation.JdqModel;
@@ -61,6 +62,7 @@ public class ElasticsearchSearchQueryTemplate {
      * Find all entities matching the dynamic query
      */
     public <Entity> List<Entity> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "Elasticsearch");
         // If we have selections, use the projection method with same class
         if (!CollectionUtils.isEmpty(dynamicQuery.getSelect())) {
             return findAll(entityClass, dynamicQuery, entityClass);
@@ -99,6 +101,7 @@ public class ElasticsearchSearchQueryTemplate {
      * Find all entities with projection matching the dynamic query
      */
     public <Entity, ResultType> List<ResultType> findAll(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "Elasticsearch");
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         
@@ -183,6 +186,7 @@ public class ElasticsearchSearchQueryTemplate {
      * Find all entities as page matching the dynamic query
      */
     public <Entity> Page<Entity> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "Elasticsearch");
         // If we have selections, use the projection method with same class
         if (!CollectionUtils.isEmpty(dynamicQuery.getSelect())) {
             return findAllAsPage(entityClass, dynamicQuery, entityClass);
@@ -214,6 +218,7 @@ public class ElasticsearchSearchQueryTemplate {
      * Find all entities as page with projection matching the dynamic query
      */
     public <Entity, ResultType> Page<ResultType> findAllAsPage(Class<Entity> entityClass, DynamicQuery dynamicQuery, Class<ResultType> resultClass) {
+        QueryHelper.assertNoGrouping(dynamicQuery, "Elasticsearch");
         // Extract @JdqModel annotations if present
         extractIfJdqModel(dynamicQuery, resultClass);
         

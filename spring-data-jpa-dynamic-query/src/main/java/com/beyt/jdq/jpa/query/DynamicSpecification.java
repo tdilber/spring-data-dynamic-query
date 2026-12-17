@@ -6,6 +6,8 @@ import com.beyt.jdq.core.model.enums.CriteriaOperator;
 import com.beyt.jdq.core.model.enums.JoinType;
 import com.beyt.jdq.core.model.exception.*;
 import com.beyt.jdq.core.util.SpecificationUtil;
+import com.beyt.jdq.jpa.query.rule.aggregate.AggregateExpressionFactory;
+import com.beyt.jdq.jpa.query.rule.aggregate.AggregateType;
 import org.apache.commons.lang3.tuple.ImmutableTriple;
 import org.apache.commons.lang3.tuple.Triple;
 import org.springframework.data.jpa.domain.Specification;
@@ -45,7 +47,7 @@ public class DynamicSpecification<Entity> implements Specification<Entity> {
             if (criteriaList.get(i).getOperation() == CriteriaOperator.PARENTHES) {
                 SpecificationUtil.checkHasFirstValue(criteriaList.get(i));
                 try {
-                    predicateAndList.add(new DynamicSpecification<Entity>(((List<Criteria>) (criteriaList.get(i).getValues().get(0))), joinMap, context).toPredicate(root, query, builder));
+                    predicateAndList.add(createNested((List<Criteria>) (criteriaList.get(i).getValues().get(0))).toPredicate(root, query, builder));
                 } catch (Exception e) {
                     throw new DynamicQueryNoAvailableParenthesesOperationUsageException(
                             "There is No Available Paranthes Operation Usage in Criteria Key: " + criteriaList.get(i).getKey());
@@ -68,7 +70,18 @@ public class DynamicSpecification<Entity> implements Specification<Entity> {
         return builder.or(predicateOrList.toArray(new Predicate[0]));
     }
 
-    private Predicate getPredicate(Root<Entity> root, CriteriaBuilder builder, Criteria criteria) {
+    /**
+     * Creates the specification used for the criteria inside a PARENTHES criteria. It shares the join cache
+     * with this specification so the same join path is never joined twice.
+     */
+    protected DynamicSpecification<Entity> createNested(List<Criteria> nestedCriteriaList) {
+        return new DynamicSpecification<>(nestedCriteriaList, joinMap, context);
+    }
+
+    protected Predicate getPredicate(Root<Entity> root, CriteriaBuilder builder, Criteria criteria) {
+        if (AggregateType.isAggregate(criteria.getKey())) {
+            throw new DynamicQueryIllegalArgumentException("Aggregate functions are not allowed in WHERE criteria, use HAVING instead. Criteria Key: " + criteria.getKey());
+        }
         From<?, ?> localFrom = createLocalFrom(root, criteria.getKey());
         return addPredicate(localFrom, builder, new Criteria(QueryHelper.getFieldName(criteria.getKey()), criteria.getOperation(), criteria.getValues().toArray(new Object[0])));
     }
@@ -82,6 +95,40 @@ public class DynamicSpecification<Entity> implements Specification<Entity> {
         }
 
         return localFrom;
+    }
+
+    /**
+     * Resolves a field path to a criteria expression. Plain paths (for example {@code user.name}) resolve to
+     * the attribute, joining when needed. Paths with an aggregate prefix (for example {@code [Sum]orders.total})
+     * resolve to the aggregate function applied on the attribute. {@code [Count]} and {@code [Count]*} count rows.
+     *
+     * @param root      query root
+     * @param builder   criteria builder
+     * @param fieldPath field path with optional aggregate prefix
+     * @return the expression for the field path
+     */
+    public Expression<?> createExpression(Root<?> root, CriteriaBuilder builder, String fieldPath) {
+        if (!AggregateType.isAggregate(fieldPath)) {
+            return createLocalFrom(root, fieldPath).get(QueryHelper.getFieldName(fieldPath));
+        }
+
+        AggregateType aggregateType;
+        try {
+            aggregateType = AggregateType.parse(fieldPath);
+        } catch (IllegalArgumentException e) {
+            throw new DynamicQueryIllegalArgumentException(e.getMessage(), e);
+        }
+        String actualFieldPath = AggregateType.extractFieldPath(fieldPath);
+
+        if (actualFieldPath.isEmpty() || actualFieldPath.equals("*")) {
+            if (aggregateType != AggregateType.COUNT) {
+                throw new DynamicQueryIllegalArgumentException("Only [Count] can be used without a field. Field: " + fieldPath);
+            }
+            return builder.count(root);
+        }
+
+        Expression<?> fieldExpression = createLocalFrom(root, actualFieldPath).get(QueryHelper.getFieldName(actualFieldPath));
+        return AggregateExpressionFactory.getExpression(aggregateType).generate(builder, fieldExpression);
     }
 
     protected Predicate addPredicate(Path<?> root, CriteriaBuilder builder, Criteria criteria) {

@@ -7,7 +7,9 @@ import org.springframework.data.domain.Page;
 import java.util.List;
 
 public interface WhereOrderByPage<T, ID> {
-    OrderByPage<T, ID> where(Criteria... criteria);
+    GroupByOrderByPage<T, ID> where(Criteria... criteria);
+
+    HavingOrderByPage<T, ID> groupBy(String... fields);
 
     PageableResult<T, ID> orderBy(QuerySimplifier.OrderByRule... pairs);
 

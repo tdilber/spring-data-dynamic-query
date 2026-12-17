@@ -10,12 +10,18 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-public abstract class BaseQueryBuilder<T, ID> implements DistinctWhereOrderByPage<T, ID>, WhereOrderByPage<T, ID>, OrderByPage<T, ID>, PageableResult<T, ID>, Result<T, ID> {
+public abstract class BaseQueryBuilder<T, ID> implements DistinctWhereOrderByPage<T, ID>, WhereOrderByPage<T, ID>, GroupByOrderByPage<T, ID>, HavingOrderByPage<T, ID>, OrderByPage<T, ID>, PageableResult<T, ID>, Result<T, ID> {
     protected final DynamicQuery dynamicQuery;
 
     public BaseQueryBuilder() {
-
         dynamicQuery = new DynamicQuery();
+    }
+
+    /**
+     * @return the {@link DynamicQuery} built so far
+     */
+    public DynamicQuery getDynamicQuery() {
+        return dynamicQuery;
     }
 
     public DistinctWhereOrderByPage<T, ID> select(QuerySimplifier.SelectRule... selectRules) {
@@ -29,8 +35,18 @@ public abstract class BaseQueryBuilder<T, ID> implements DistinctWhereOrderByPag
     }
 
 
-    public OrderByPage<T, ID> where(Criteria... criteria) {
+    public GroupByOrderByPage<T, ID> where(Criteria... criteria) {
         dynamicQuery.getWhere().addAll(Arrays.asList(criteria));
+        return this;
+    }
+
+    public HavingOrderByPage<T, ID> groupBy(String... fields) {
+        dynamicQuery.getGroupBy().addAll(Arrays.asList(fields));
+        return this;
+    }
+
+    public OrderByPage<T, ID> having(Criteria... criteria) {
+        dynamicQuery.getHaving().addAll(Arrays.asList(criteria));
         return this;
     }
 
