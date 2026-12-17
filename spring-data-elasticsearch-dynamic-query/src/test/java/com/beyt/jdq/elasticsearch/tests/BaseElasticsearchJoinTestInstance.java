@@ -15,7 +15,7 @@ import java.util.List;
  * Base test instance for Elasticsearch Join tests.
  * Provides test data setup for Student, Department, Course, and Authorization entities.
  */
-public abstract class BaseElasticsearchJoinTestInstance {
+public abstract class BaseElasticsearchJoinTestInstance extends ElasticsearchContainerSupport {
 
     @Autowired
     protected ElasticsearchCourseRepository courseRepository;

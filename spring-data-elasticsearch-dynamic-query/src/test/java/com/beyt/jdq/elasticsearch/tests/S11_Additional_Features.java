@@ -16,6 +16,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,6 +51,8 @@ public class S11_Additional_Features extends BaseElasticsearchJoinTestInstance {
             courses.addAll(courseList);
         }, 2);
 
+        // Elasticsearch does not guarantee an order when the query does not ask for one
+        courses.sort(Comparator.comparing(Course::getId));
         assertEquals(List.of(course1, course2, course3, course4, course5, course6, course7, course8, course9, course10), courses);
     }
 
@@ -68,6 +71,9 @@ public class S11_Additional_Features extends BaseElasticsearchJoinTestInstance {
             System.out.println("Consumed partially");
             courses.addAll(courseList);
         }, 2);
+
+        // Elasticsearch does not guarantee an order when the query does not ask for one
+        courses.sort(Comparator.comparing(Course::getId));
         assertEquals(List.of(course6, course7, course8, course9, course10), courses);
     }
 

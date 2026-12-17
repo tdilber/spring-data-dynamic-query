@@ -30,7 +30,16 @@
 
 ### Maven Dependency
 
-**Spring Boot 3.x:**
+**Spring Boot 4.x:**
+```xml
+<dependency>
+    <groupId>io.github.tdilber</groupId>
+    <artifactId>spring-data-mongodb-dynamic-query</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+**Spring Boot 3.x (no longer maintained):**
 ```xml
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -39,7 +48,7 @@
 </dependency>
 ```
 
-**Spring Boot 2.x:**
+**Spring Boot 2.x (no longer maintained):**
 ```xml
 <dependency>
     <groupId>io.github.tdilber</groupId>

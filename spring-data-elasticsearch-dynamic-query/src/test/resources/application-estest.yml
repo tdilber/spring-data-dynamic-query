@@ -1,17 +1,9 @@
 spring:
   elasticsearch:
-    # Elasticsearch configuration for tests
-    # You can use Testcontainers or embedded Elasticsearch for actual testing
+    # The tests start their own Elasticsearch with Testcontainers (see ElasticsearchContainerSupport) and override this uri.
     uris: http://localhost:9200
-    
-  # Disable JPA since we're using Elasticsearch
-  jpa:
-    hibernate:
-      ddl-auto: none
-    show-sql: false
-    
+
 logging:
   level:
     org.springframework.data.elasticsearch: DEBUG
     com.beyt.jdq.elasticsearch: DEBUG
-

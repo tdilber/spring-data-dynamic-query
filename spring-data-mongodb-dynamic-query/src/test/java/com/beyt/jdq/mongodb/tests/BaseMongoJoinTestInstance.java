@@ -13,7 +13,7 @@ import java.util.List;
  * Base test instance for MongoDB Join tests.
  * Provides test data setup for Student, Department, Course, and Authorization entities.
  */
-public abstract class BaseMongoJoinTestInstance {
+public abstract class BaseMongoJoinTestInstance extends MongoContainerSupport {
 
     @Autowired
     protected MongoCourseRepository courseRepository;

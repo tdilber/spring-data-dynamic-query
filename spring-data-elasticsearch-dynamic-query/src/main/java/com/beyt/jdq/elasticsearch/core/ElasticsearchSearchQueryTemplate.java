@@ -1159,9 +1159,11 @@ public class ElasticsearchSearchQueryTemplate {
             }
 
             return createInstance(resultClass, fieldValues, dynamicQuery);
+        } catch (DynamicQueryIllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
-            e.printStackTrace();
-            return null;
+            // a row that can not be converted fails the query instead of silently disappearing from the result
+            throw new DynamicQueryIllegalArgumentException("Query result can not be mapped to " + resultClass.getName() + ". Cause: " + e, e);
         }
     }
 

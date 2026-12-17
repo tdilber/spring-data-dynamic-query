@@ -138,13 +138,32 @@ public interface BaseDynamicQueryRepository<T, ID> {
 
 ## Writing the Code
 
+### Versions
+
+| Spring Boot | Version | Artifacts | Status |
+|-------------|---------|-----------|--------|
+| 4.x (Java 17+) | `1.0.0` | `spring-data-jpa-dynamic-query`, `spring-data-mongodb-dynamic-query`, `spring-data-elasticsearch-dynamic-query` | Active, developed on `master` |
+| 3.x | `0.8.0` | same artifact names | No longer maintained (branch `spring-boot-3.x`) |
+| 2.x | `0.8.0` | artifact names with the `-sb2` suffix | No longer maintained (branch `spring-boot-2.x`) |
+
+New features and fixes are only released for Spring Boot 4.
+
 
 ### Getting Started For Spring Data JPA
 
 
 #### 1- Setting up the project with Maven
 
-**for Spring Boot 3.*:**
+**for Spring Boot 4.\*:**
+```maven
+<dependency>
+    <groupId>io.github.tdilber</groupId>
+    <artifactId>spring-data-jpa-dynamic-query</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+**for Spring Boot 3.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -153,7 +172,7 @@ public interface BaseDynamicQueryRepository<T, ID> {
 </dependency>
 ```
 
-**for Spring Boot 2.*:**
+**for Spring Boot 2.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -193,7 +212,16 @@ public class SpringJpaDynamicQueryDemoApplication {
 
 #### 1- Setting up the project with Maven
 
-**for Spring Boot 3.*:**
+**for Spring Boot 4.\*:**
+```maven
+<dependency>
+    <groupId>io.github.tdilber</groupId>
+    <artifactId>spring-data-mongodb-dynamic-query</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+**for Spring Boot 3.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -202,7 +230,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 </dependency>
 ```
 
-**for Spring Boot 2.*:**
+**for Spring Boot 2.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -240,7 +268,16 @@ public class SpringJpaDynamicQueryDemoApplication {
 
 #### 1- Setting up the project with Maven
 
-**for Spring Boot 3.*:**
+**for Spring Boot 4.\*:**
+```maven
+<dependency>
+    <groupId>io.github.tdilber</groupId>
+    <artifactId>spring-data-elasticsearch-dynamic-query</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+**for Spring Boot 3.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -249,7 +286,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 </dependency>
 ```
 
-**for Spring Boot 2.*:**
+**for Spring Boot 2.\* (no longer maintained):**
 ```maven
 <dependency>
     <groupId>io.github.tdilber</groupId>
@@ -977,6 +1014,83 @@ public class DateTimeDeserializer extends BasicDeserializer {
 
 #### 12- Additional Features
 
+#### 13- Group By, Having and Aggregate Examples (JPA)
+
+Aggregate functions are written as a prefix on the field path. They can be used in `select`, `having` and `orderBy`:
+
+| Prefix | SQL | Result type |
+|--------|-----|-------------|
+| `[Count]field` | `count(field)` | `Long` |
+| `[Count]` or `[Count]*` | `count(*)` | `Long` |
+| `[CountDistinct]field` | `count(distinct field)` | `Long` |
+| `[Sum]field` | `sum(field)` | `Long` for byte/short/int/long fields, `Double` for float/double, otherwise the field type |
+| `[Avg]field` | `avg(field)` | `Double` |
+| `[Min]field`, `[Max]field` | `min(field)`, `max(field)` | the field type (numbers, strings, dates, ...) |
+
+The field after the prefix supports the same join syntax as everywhere else (`students.id` inner join, `students<id` left join).
+
+_Example: number of students per state, only states with more than one student, biggest group first_
+
+```java
+DynamicQuery dynamicQuery = new DynamicQuery();
+dynamicQuery.getSelect().add(Pair.of("address.state", "state"));
+dynamicQuery.getSelect().add(Pair.of("[Count]id", "studentCount"));
+dynamicQuery.setGroupBy(List.of("address.state"));
+dynamicQuery.setHaving(CriteriaList.of(Criteria.of("[Count]id", CriteriaOperator.GREATER_THAN, 1)));
+dynamicQuery.setOrderBy(List.of(Pair.of("[Count]id", Order.DESC), Pair.of("address.state", Order.ASC)));
+
+List<StateCount> result = studentRepository.findAll(dynamicQuery, StateCount.class);
+// record StateCount(String state, Long studentCount)
+```
+
+_Hibernate Query:_
+
+```sql
+select a.state, count(s.id)
+from student s
+         join address a on a.id = s.address_id
+group by a.state
+having count(s.id) > 1
+order by count(s.id) desc, a.state
+```
+
+_The same query with the Query Builder:_
+
+```java
+List<StateCount> result = studentRepository.queryBuilder()
+        .select(Select("address.state", "state"), Select("[Count]id", "studentCount"))
+        .groupBy("address.state")
+        .having(Field("[Count]id").greaterThan(1))
+        .orderBy(OrderBy("[Count]id", Order.DESC), OrderBy("address.state", Order.ASC))
+        .getResult(StateCount.class);
+```
+
+_With a `@JdqModel` the select clause comes from the annotations:_
+
+```java
+@JdqModel
+public record CourseStats(@JdqField("active") Boolean active,
+                          @JdqField("[Count]id") Long courseCount,
+                          @JdqField("[Sum]maxStudentCount") Long totalCapacity,
+                          @JdqField("[Avg]maxStudentCount") Double avgCapacity) {
+}
+
+DynamicQuery dynamicQuery = new DynamicQuery();
+dynamicQuery.setGroupBy(List.of("active"));
+List<CourseStats> stats = courseRepository.findAll(dynamicQuery, CourseStats.class);
+```
+
+Good to know:
+
+- `having` accepts the same criteria as `where`, including `OR` and parentheses. Keys with an aggregate prefix support
+  `EQUAL`, `NOT_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `LESS_THAN`, `LESS_THAN_OR_EQUAL` and `SPECIFIED`.
+- `findAllAsPage` on a grouped query returns the number of groups as `totalElements`.
+- Aggregates are not allowed in `where` or `groupBy`; such queries fail with a `DynamicQueryIllegalArgumentException`.
+- Group by, having and aggregates are a JPA feature. The MongoDB and Elasticsearch modules reject such queries.
+- The argument resolvers do not read group by / having from request parameters; build these queries in code.
+
+More examples: [S13_GroupBy_Having_Aggregate](spring-data-jpa-dynamic-query/src/test/java/com/beyt/jdq/jpa/presetation/S13_GroupBy_Having_Aggregate.java)
+
 ## More Potential(Future) Features
 
 - Policy Management: For ensure security, we can add policy management for each query. For example, we can add a policy
@@ -991,6 +1105,20 @@ public class DateTimeDeserializer extends BasicDeserializer {
 You can easily use this project on your backoffice or admin panel. But you must be careful when you are using this project on customer api. **Don't miss the use Spring Security or JWT token or another security mechanism for secure your api.**
 
 **Not:** Don't worry when you are using Argument Resolver feature if your entities don't have `@ManyToMany`, `@OneToMany`, `@OneToOne`, `@ManyToOne` annotations. Because this project is not support join without these annotations. Just check unauthorized queries with `OR` and/or `PARENTHES` operators. 
+
+## Building and Releasing
+
+```bash
+# build all modules and run every test (JPA on H2, MongoDB and Elasticsearch in Docker via Testcontainers)
+mvn verify
+
+# publish all modules to Maven Central as one deployment (sources, javadoc and GPG signatures included)
+mvn -Prelease deploy
+```
+
+The tests of the MongoDB and Elasticsearch modules start their own containers, so Docker has to be running.
+`mvn -Prelease deploy` needs a `central` server (Central Portal token) in the Maven settings and a GPG key.
+The deployment is uploaded and validated; it is released with the Publish button on the Central Portal.
 
 ## License
 Apache License 2.0
