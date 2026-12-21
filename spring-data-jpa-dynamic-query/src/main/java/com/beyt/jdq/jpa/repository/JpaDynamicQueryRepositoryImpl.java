@@ -112,11 +112,14 @@ public class JpaDynamicQueryRepositoryImpl<T, ID extends Serializable> extends S
 
     @Override
     public void consumePartially(Specification<T> specification, ListConsumer<T> processor, int pageSize) {
-        Page<T> page = this.findAll((Specification<T>) null, PageRequest.of(0, pageSize));
+        // every page is read with the same specification; without one everything is read
+        Specification<T> effective = specification == null ? Specification.unrestricted() : specification;
+
+        Page<T> page = this.findAll(effective, PageRequest.of(0, pageSize));
         processor.accept(page.getContent());
         long totalElements = page.getTotalElements();
         for (int i = 1; (long) i * pageSize < totalElements; i++) {
-            page = this.findAll(specification, PageRequest.of(i, pageSize));
+            page = this.findAll(effective, PageRequest.of(i, pageSize));
             processor.accept(page.getContent());
         }
     }
