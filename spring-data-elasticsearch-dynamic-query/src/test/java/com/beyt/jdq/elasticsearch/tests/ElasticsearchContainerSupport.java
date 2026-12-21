@@ -13,7 +13,7 @@ import org.testcontainers.elasticsearch.ElasticsearchContainer;
 public abstract class ElasticsearchContainerSupport {
 
     private static final ElasticsearchContainer ELASTICSEARCH =
-            new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
+            new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.7")
                     .withEnv("xpack.security.enabled", "false")
                     .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
 
