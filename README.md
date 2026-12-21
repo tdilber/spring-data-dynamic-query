@@ -988,6 +988,92 @@ order by role2_.id desc limit ?
 offset ?
 ```
 
+##### Expression style: short, readable URLs (since 1.1.0)
+
+The style above needs three request parameters for every condition. The expression style writes a condition as one
+short piece, `field:operator:value`, and all conditions into a single `where` parameter:
+
+```
+# indexed style (the default)
+/course?key0=name&operation0=CONTAIN&values0=Calculus&key1=maxStudentCount&operation1=GREATER_THAN&values1=100&orderBy0=name&orderByDirection0=DESC&page=0&pageSize=20
+
+# expression style
+/course?where=name:contains:Calculus;maxStudentCount:gt:100&sort=-name&page=0&size=20
+```
+
+The style is chosen on the annotation. The default is the indexed style, so nothing changes for an application that
+does not choose one. Controllers stay as they are: they take `CriteriaList` and `DynamicQuery` parameters.
+
+```java
+@EnableDynamicQueryArgumentResolvers(style = ArgumentResolverStyle.EXPRESSION)
+```
+
+| Style | What a request looks like |
+|-------|---------------------------|
+| `INDEXED` (default) | `key0`, `operation0`, `values0`, ... exactly as before |
+| `EXPRESSION` | `where`, `select`, `sort`, `page`, `size`. A request that still sends the indexed parameters is rejected, it is not answered without its filter |
+| `BOTH` | Decided per request: with `where`, `select`, `sort` or `size` it is read as an expression, otherwise exactly as the indexed style. Mixing the two in one request is rejected. Useful while clients move from one style to the other |
+
+`@EnableMongoDbDynamicQuery` already contains the annotation with the default style; put
+`@EnableDynamicQueryArgumentResolvers(style = ...)` next to it to choose another one.
+
+###### where
+
+| Written as | Meaning |
+|------------|---------|
+| `name:contains:Ali;age:ge:18` | `;` is AND |
+| `name:contains:Ali;or;surname:contains:Ali` | `or` works like `Criteria.OR()`: it splits the list, so `a;b;or;c` is (a AND b) OR c |
+| `status:eq:ACTIVE;(age:lt:18;or;age:gt:65)` | parentheses, they can be nested |
+| `status:eq:ACTIVE,PENDING` | several values, with the same meaning as in the Java API |
+| `deletedAt:null`, `deletedAt:!null` | operators without a value |
+| `students.name:eq:John`, `students<name:eq:John` | joins are written as everywhere else (a browser shows `<` as `%3C`) |
+
+| Operator | CriteriaOperator |
+|----------|------------------|
+| `eq`, `!eq` | EQUAL, NOT_EQUAL |
+| `gt`, `ge`, `lt`, `le` | GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL |
+| `contains`, `!contains` | CONTAIN, DOES_NOT_CONTAIN |
+| `starts`, `ends` | START_WITH, END_WITH |
+| `null`, `!null` | SPECIFIED false, SPECIFIED true |
+
+The result is the same `CriteriaList` the Java API builds, so everything else (joins, value conversion, JPA, MongoDB,
+Elasticsearch) works as with the indexed style.
+
+###### Values: plain or Base64
+
+- `field:operator:value` - a plain value. It is taken exactly as written, up to the next `;`, `,` or `)`, and can not
+  contain `; , ( )`. Fine for numbers, enums, dates, ids and hand written links.
+- `field:operator::value` - two colons: the value is Base64 (of the UTF-8 text). Any text can be sent this way,
+  whatever characters it contains. Several values are encoded one by one: `city:eq::QW5rYXJh,SXptaXI`.
+
+A client sends what a user typed with `::`, without looking at the text:
+
+```js
+const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const where = `name:contains::${base64(searchText)};age:ge:${minAge}`;
+```
+
+Standard and URL safe Base64 are both accepted, with or without padding. A value after `::` that is not Base64 of
+UTF-8 text is rejected, so a forgotten encoding shows up at once.
+
+###### select, sort, page, size, distinct
+
+```
+/admin?select=id,username,roles.name:roleName&sort=-roles.id,username&page=0&size=20&distinct
+```
+
+- `select` - fields separated by commas, an alias after a colon. Without an alias the last part of the path is used.
+- `sort` - fields separated by commas, a leading `-` sorts descending.
+- `page`, `size` - `page` starts at 0 and is only used together with `size`.
+- `distinct` - `distinct`, `distinct=true` or `distinct=false`.
+
+Group by and having are not read from the request; such queries are built in code.
+
+###### Errors
+
+Nothing is guessed. A parameter that can not be understood fails with a `DynamicQueryExpressionException`, which names
+the parameter and the position. Spring MVC answers with `400 Bad Request` unless the application handles it itself.
+
 #### 10- Custom Converter
 
 When you start using this library, there will be things that will really trouble you. But don't worry, we have a

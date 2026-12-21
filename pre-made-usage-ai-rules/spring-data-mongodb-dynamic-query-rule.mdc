@@ -426,6 +426,23 @@ GET /customers/search?select0=_id&selectAs0=customerId
     &page=0&pageSize=20
 ```
 
+**Expression style (since 1.1.0):** a shorter request format, chosen with
+`@EnableDynamicQueryArgumentResolvers(style = ArgumentResolverStyle.EXPRESSION)` (`BOTH` accepts both formats; the
+default `INDEXED` is the format above). Controllers do not change.
+```
+# CriteriaList example
+GET /users?where=name:starts:John;age:gt:18
+
+# DynamicQuery example
+GET /users/search?select=id:userId,name:userName&where=age:gt:18&sort=name&page=0&size=20
+
+# or / parentheses / several values / null checks
+GET /users?where=status:eq:ACTIVE,PENDING;(age:lt:18;or;age:gt:65);deletedAt:null
+```
+Operators: `eq`, `!eq`, `gt`, `ge`, `lt`, `le`, `contains`, `!contains`, `starts`, `ends`, `null`, `!null`.
+A value written after two colons is Base64 of the UTF-8 text (`name:contains::QWxp`); send free text that way, because
+a plain value can not contain `; , ( )`. Invalid requests are answered with 400.
+
 ### Feature 9: Count Queries
 
 ```java
