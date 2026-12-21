@@ -142,7 +142,7 @@ public interface BaseDynamicQueryRepository<T, ID> {
 
 | Spring Boot | Version | Artifacts | Status |
 |-------------|---------|-----------|--------|
-| 4.x (Java 17+) | `1.0.0` | `spring-data-jpa-dynamic-query`, `spring-data-mongodb-dynamic-query`, `spring-data-elasticsearch-dynamic-query` | Active, developed on `master` |
+| 4.x (Java 17+) | `1.0.1` | `spring-data-jpa-dynamic-query`, `spring-data-mongodb-dynamic-query`, `spring-data-elasticsearch-dynamic-query` | Active, developed on `master` |
 | 3.x | `0.8.0` | same artifact names | No longer maintained (branch `spring-boot-3.x`) |
 | 2.x | `0.8.0` | artifact names with the `-sb2` suffix | No longer maintained (branch `spring-boot-2.x`) |
 
@@ -159,7 +159,7 @@ New features and fixes are only released for Spring Boot 4.
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-jpa-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
@@ -217,7 +217,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-mongodb-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
@@ -273,7 +273,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-elasticsearch-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
