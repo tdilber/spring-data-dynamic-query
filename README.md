@@ -142,7 +142,7 @@ public interface BaseDynamicQueryRepository<T, ID> {
 
 | Spring Boot | Version | Artifacts | Status |
 |-------------|---------|-----------|--------|
-| 4.x (Java 17+) | `1.0.0` | `spring-data-jpa-dynamic-query`, `spring-data-mongodb-dynamic-query`, `spring-data-elasticsearch-dynamic-query` | Active, developed on `master` |
+| 4.x (Java 17+) | `1.0.1` | `spring-data-jpa-dynamic-query`, `spring-data-mongodb-dynamic-query`, `spring-data-elasticsearch-dynamic-query` | Active, developed on `master` |
 | 3.x | `0.8.0` | same artifact names | No longer maintained (branch `spring-boot-3.x`) |
 | 2.x | `0.8.0` | artifact names with the `-sb2` suffix | No longer maintained (branch `spring-boot-2.x`) |
 
@@ -159,7 +159,7 @@ New features and fixes are only released for Spring Boot 4.
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-jpa-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
@@ -217,7 +217,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-mongodb-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
@@ -273,7 +273,7 @@ public class SpringJpaDynamicQueryDemoApplication {
 <dependency>
     <groupId>io.github.tdilber</groupId>
     <artifactId>spring-data-elasticsearch-dynamic-query</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 
@@ -338,6 +338,12 @@ For example `SELECT * FROM user WHERE id > 5 AND name like 'Ali%' AND surname = 
 - `status is not null` is a Criteria => `Criteria.of("age", CriteriaOperator.SPECIFIED, true)`
 
 this is it :)
+
+###### Text operators search literally
+
+`CONTAIN`, `DOES_NOT_CONTAIN`, `START_WITH` and `END_WITH` look for the given text as it is. The SQL wildcards `%`
+and `_` inside the value are ordinary characters: `Criteria.of("name", CriteriaOperator.CONTAIN, "100%")` finds names
+that contain `100%`, not every name that contains `100`.
 
 ###### Multi Value Supported Criteria Operators
 
@@ -795,11 +801,15 @@ The JdqModel update feature enables powerful, type-safe partial entity updates w
 - **Type Safety**: Compile-time checking with strongly typed models (classes or records)
 - **Zero Boilerplate**: No need to write custom update queries or manage entity loading/merging
 - **Transaction Safe**: All updates execute within the same transaction with automatic rollback on failure
+- **Ownership Checked**: A related entity is only updated when it really belongs to the main entity. An id in the model that points to somebody else's row is rejected
+- **A Regular JPA Update**: Values are set on managed entities, so optimistic locking (`@Version`), lifecycle callbacks (`@PreUpdate`) and auditing work, and entities already loaded in the transaction see the new values
 - **Flexible Structure**: Supports flat models (dot notation), nested `@JdqSubModel` structures, and Java records
 
 ##### Limitations
 
-- **ID Required**: Every entity being updated (main or joined) must include its ID field in the model
+- **ID Required**: Every entity being updated (main or joined) must include its ID field in the model. A joined entity without its ID is left untouched
+- **Single Identifier**: Entities need a single identifier attribute; composite `@IdClass` identifiers are not supported
+- **Authorization Is Yours**: The library checks that related rows belong to the main entity, not whether the caller may change the main entity. Do that check before calling `update`
 - **No Collections**: Cannot update collection fields directly - only scalar fields and single relations
 - **No Cascading**: Updates apply only to specified entities; no automatic cascade to related entities unless explicitly included
 - **JPA Only**: Currently available only for Spring Data JPA (not MongoDB or Elasticsearch)
@@ -1103,6 +1113,8 @@ More examples: [S13_GroupBy_Having_Aggregate](spring-data-jpa-dynamic-query/src/
 **This project is production ready.** But you must be careful when you are using this project. Because if you are using Argument Resolvers on customer api, then bad people can access unauthorized data using with select and join features. This project is fully secured for sql injection but careful to unauthorized queries. You can use programatic queries safely with QueryBuilder or DynamicQuery object.
 
 You can easily use this project on your backoffice or admin panel. But you must be careful when you are using this project on customer api. **Don't miss the use Spring Security or JWT token or another security mechanism for secure your api.**
+
+For MongoDB, field names that are MongoDB operators (anything starting with `$`, for example `$where`) are rejected, wherever they come from.
 
 **Not:** Don't worry when you are using Argument Resolver feature if your entities don't have `@ManyToMany`, `@OneToMany`, `@OneToOne`, `@ManyToOne` annotations. Because this project is not support join without these annotations. Just check unauthorized queries with `OR` and/or `PARENTHES` operators. 
 
