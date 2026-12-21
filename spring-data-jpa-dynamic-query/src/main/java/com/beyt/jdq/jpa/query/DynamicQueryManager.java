@@ -68,27 +68,12 @@ public class DynamicQueryManager {
 
     public static <Entity> List<Entity> findAll(JpaSpecificationExecutor<Entity> repositoryExecutor,
                                                 List<Criteria> searchCriteriaList, RepositoryContext context) {
-        List<Entity> result;
-        List<Criteria> specificationRules = getMapSpecificRules(specificationRuleMap, searchCriteriaList);
-        DynamicSpecification<Entity> specification = null;
-
-        if (!specificationRules.isEmpty()) {
-            specification = new DynamicSpecification<>(specificationRules, context);
-        }
-
-        return repositoryExecutor.findAll(specification);
+        return repositoryExecutor.findAll(toSpecification(searchCriteriaList, context));
     }
 
     public static <Entity> Page<Entity> findAll(JpaSpecificationExecutor<Entity> repositoryExecutor,
                                                 List<Criteria> searchCriteriaList, Pageable pageable, RepositoryContext context) {
-        List<Criteria> specificationRules = getMapSpecificRules(specificationRuleMap, searchCriteriaList);
-
-        DynamicSpecification<Entity> specification = null;
-        if (!specificationRules.isEmpty()) {
-            specification = new DynamicSpecification<>(specificationRules, context);
-        }
-
-        return repositoryExecutor.findAll(specification, pageable);
+        return repositoryExecutor.findAll(toSpecification(searchCriteriaList, context), pageable);
     }
 
     public static <Entity> Specification<Entity> getSpecification(List<Criteria> searchCriteriaList, RepositoryContext context) {
@@ -104,15 +89,16 @@ public class DynamicQueryManager {
 
     public static <Entity> long count(JpaSpecificationExecutor<Entity> repositoryExecutor,
                                       List<Criteria> searchCriteriaList, RepositoryContext context) {
-        Long result = 0l;
-        List<Criteria> specificationRules = getMapSpecificRules(specificationRuleMap, searchCriteriaList);
-        DynamicSpecification<Entity> specification = null;
-        if (specificationRules == null || !specificationRules.isEmpty()) {
-            specification = new DynamicSpecification<>(specificationRules, context);
-        }
-        result = repositoryExecutor.count(specification);
+        return repositoryExecutor.count(toSpecification(searchCriteriaList, context));
+    }
 
-        return result;
+    /**
+     * The specification of a criteria list. Without any criteria it is an unrestricted specification and never null:
+     * Spring Data JPA 4 does not accept a null specification.
+     */
+    private static <Entity> Specification<Entity> toSpecification(List<Criteria> searchCriteriaList, RepositoryContext context) {
+        Specification<Entity> specification = getSpecification(searchCriteriaList, context);
+        return specification == null ? Specification.unrestricted() : specification;
     }
 
     public static <Entity> List<Entity> getEntityListBySelectableFilterAsList(JpaSpecificationExecutor<Entity> repositoryExecutor, DynamicQuery dynamicQuery, RepositoryContext context) {
